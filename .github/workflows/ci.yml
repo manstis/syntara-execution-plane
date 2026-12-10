@@ -135,6 +135,26 @@ jobs:
     needs: changes
     if: needs.changes.outputs.requirements == 'true'
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: 0.12.3
+          enable-cache: true
+          prune-cache: true
+      - run: uv sync --locked --all-groups
+      - name: Create pybuild-deps cache directory
+        run: mkdir -p /home/runner/.cache/pybuild-deps
+      - run: make sync-requirements
+      - name: Fail if generated requirements have uncommitted changes
+        run: |
+          if ! git diff --exit-code -- requirements.txt requirements-build.txt; then
+            echo "requirements files are out of sync. Run 'make sync-requirements' and commit the result."
+            exit 1
+          fi
 
   # Blocking OpenAPI gate. The separate OpenAPI workflow provides fast PR
   # comments; this job is what the composite required check depends on.
@@ -192,26 +212,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$MERGE_GROUP_HEAD_SHA"
           git cat-file -e "${MERGE_GROUP_BASE_SHA}^{commit}"
           make check-openapi-breaking OPENAPI_BASE_REF="$MERGE_GROUP_BASE_SHA"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: 0.12.3
-          enable-cache: true
-          prune-cache: true
-      - run: uv sync --locked --all-groups
-      - name: Create pybuild-deps cache directory
-        run: mkdir -p /home/runner/.cache/pybuild-deps
-      - run: make sync-requirements
-      - name: Fail if generated requirements have uncommitted changes
-        run: |
-          if ! git diff --exit-code -- requirements.txt requirements-build.txt; then
-            echo "requirements files are out of sync. Run 'make sync-requirements' and commit the result."
-            exit 1
-          fi
 
   # Runs the PostgreSQL persistence tests against a real database.
   # No Kubernetes cluster required.
