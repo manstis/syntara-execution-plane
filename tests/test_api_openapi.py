@@ -59,8 +59,8 @@ def test_command_oneof_accepts_overlapping_payload_shapes_with_the_correct_type(
                 },
             },
         ),
-        ("work.cancel", {"work_item_id": str(uuid4())}),
-        ("work.delete", {"work_item_id": str(uuid4())}),
+        ("work.cancel_bulk", {"selector": {"work_item_ids": [str(uuid4())]}}),
+        ("work.delete_bulk", {"selector": {"work_item_ids": [str(uuid4())]}}),
         ("cluster.update", {"resource_id": str(uuid4()), "name": "renamed"}),
         ("cluster.delete", {"resource_id": str(uuid4())}),
         (
@@ -121,8 +121,8 @@ def test_command_ingress_references_components_with_discriminated_commands() -> 
     command = components["Command"]
     expected_payloads = {
         "work.execute": "WorkExecute",
-        "work.cancel": "WorkCancel",
-        "work.delete": "WorkDelete",
+        "work.cancel_bulk": "WorkCancelBulk",
+        "work.delete_bulk": "WorkDeleteBulk",
         "cluster.register": "ClusterRegister",
         "cluster.update": "ClusterUpdate",
         "cluster.delete": "ClusterDelete",
@@ -228,7 +228,7 @@ def test_credential_resolution_payloads_are_documented_without_ingress_handlers(
 
     assert cluster_command["properties"]["command_type"]["const"] == "credential.resolve.cluster"
     assert cluster_command["properties"]["payload"]["$ref"] == "#/components/schemas/CredentialResolveCluster"
-    assert set(components["CredentialResolveCluster"]["required"]) == {"credential_ref"}
+    assert set(components["CredentialResolveCluster"]["required"]) == {"resource_id", "credential_ref"}
     assert command["properties"]["command_type"]["const"] == "credential.resolve.workload"
     assert {"command_type", "command_revision", "payload"} <= set(command["required"])
     assert payload["$ref"] == "#/components/schemas/CredentialResolveWorkload"
@@ -327,3 +327,10 @@ def test_list_parameters_are_documented_once(path) -> None:
     names = [parameter["name"] for parameter in parameters]
 
     assert len(names) == len(set(names))
+
+
+def test_execution_target_contract_excludes_last_ran_at() -> None:
+    spec = create_app().openapi()
+    assert "last_ran_at" not in spec["components"]["schemas"]["ExecutionTargetRead"]["properties"]
+    parameters = spec["paths"]["/v1/execution-targets"]["get"]["parameters"]
+    assert "last_ran_at" not in {parameter["name"] for parameter in parameters}

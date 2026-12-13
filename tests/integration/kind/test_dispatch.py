@@ -20,7 +20,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import pytest
-from kubernetes.client import ApiException, BatchV1Api, CoreV1Api, V1Job, V1Pod, V1PodSpec
+from kubernetes.client import ApiException, BatchV1Api, CoreV1Api, V1Job, V1PodSpec
 from structlog.testing import capture_logs
 
 from execution_plane.cluster.cluster_store import ClusterStore
@@ -32,6 +32,7 @@ from execution_plane.work_item.work_item_store import WorkStore
 from execution_plane.work_item.work_scheduler import WorkScheduler
 from execution_plane.worker import _process_item
 from execution_plane.worker_manager.vanilla_k8s.manager import VanillaK8sWorkerManager
+from execution_plane_client.commands.bulk_work import WorkItemSelector
 from execution_plane_client.commands.work import WorkExecute
 from execution_plane_client.models.execution_target import BackendType, KubernetesPlacement
 from execution_plane_client.models.work_item import WorkItemStatus
@@ -90,29 +91,6 @@ async def _wait_for_job(batch_api: BatchV1Api, job_name: str, namespace: str, ti
             return job
         if time.monotonic() >= deadline:
             pytest.fail(f"Job {job_name} was not created within {timeout_seconds}s")
-        await asyncio.sleep(0.5)
-
-
-async def _wait_for_running_pod(
-    core_api: CoreV1Api,
-    job_name: str,
-    namespace: str,
-    timeout_seconds: int,
-) -> V1Pod:
-    deadline = time.monotonic() + timeout_seconds
-    while True:
-        pods = await asyncio.to_thread(
-            core_api.list_namespaced_pod,
-            namespace,
-            label_selector=f"batch.kubernetes.io/job-name={job_name}",
-            _request_timeout=5,
-        )
-        running_pods = [pod for pod in pods.items if pod.status is not None and pod.status.phase == "Running"]
-        if running_pods:
-            assert len(running_pods) == 1
-            return running_pods[0]
-        if time.monotonic() >= deadline:
-            pytest.fail(f"Job {job_name} had no Running worker Pod within {timeout_seconds}s")
         await asyncio.sleep(0.5)
 
 
@@ -306,7 +284,9 @@ async def _cancel_processing_task(
         return
 
     with suppress(Exception):
-        await work.store.request_cancel(item_id, client_id=client_id)
+        await work.store.request_bulk_control(
+            WorkItemSelector(work_item_ids=[item_id]), client_id=client_id, delete=False
+        )
 
     await asyncio.wait({processing_task}, timeout=_DISPATCH_CLEANUP_TIMEOUT_SECONDS)
     if processing_task.done():
@@ -615,9 +595,11 @@ async def test_work_item_cancel_reaches_cancelled(
                     timeout_seconds=_JOB_WAIT_TIMEOUT_SECONDS,
                 )
 
-                cancel_requested = await work.store.request_cancel(item.id, client_id=client_id)
+                await work.store.request_bulk_control(
+                    WorkItemSelector(work_item_ids=[item.id]), client_id=client_id, delete=False
+                )
+                cancel_requested = await work.store.get(item.id, client_id=client_id)
                 assert cancel_requested.cancellation_requested is True
-                assert cancel_requested.status is WorkItemStatus.RUNNING
                 assert running_item.status is WorkItemStatus.RUNNING
 
                 await processing_task
@@ -864,7 +846,10 @@ async def test_work_item_cancel_while_dispatched_before_running_reaches_cancelle
                     timeout_seconds=_JOB_WAIT_TIMEOUT_SECONDS,
                 )
 
-                cancel_requested = await work.store.request_cancel(item.id, client_id=client_id)
+                await work.store.request_bulk_control(
+                    WorkItemSelector(work_item_ids=[item.id]), client_id=client_id, delete=False
+                )
+                cancel_requested = await work.store.get(item.id, client_id=client_id)
                 assert cancel_requested.cancellation_requested is True
                 assert cancel_requested.status is WorkItemStatus.DISPATCHED
                 assert dispatched_item.status is WorkItemStatus.DISPATCHED

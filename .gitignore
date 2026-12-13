@@ -6,6 +6,7 @@ __pycache__/
 *.py[cod]
 build/
 dist/
+dist-service/
 *.egg-info/
 coverage.xml
 .coverage
@@ -14,6 +15,11 @@ coverage-artifacts/
 pytest-results*.xml
 htmlcov/
 .scannerwork/
+
+# Node dependencies are installed only where declared, but a top-level
+# node_modules/ can be created transiently by local test tooling.
+node_modules/
+
 .env
 .secrets/
 hermeto-output/
@@ -26,7 +32,22 @@ requirements.txt.bak
 .remember/
 docs/superpowers/
 
+# AI agent local settings and hooks
+.claude/*
+!.claude/skills/
+!.claude/skills/**
+.claude/commands/
+.claude/commands/**
+.codex/*
+.cursor/
+.cursorignore
+.cursorindexingignore
+.gemini/
+AGENTS.local.md
+CLAUDE.local.md
+
 # hatch-vcs generated
+src/execution_plane/_version.py
 src/execution_plane_client/_version.py
 
 # JetBrains IDE

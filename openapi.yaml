@@ -508,16 +508,6 @@ paths:
           description: Filter by created_at
           title: Created At
         description: Filter by created_at
-      - name: last_ran_at
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: Filter by last_ran_at
-          title: Last Ran At
-        description: Filter by last_ran_at
       responses:
         '200':
           description: Successful Response
@@ -821,13 +811,6 @@ components:
           format: date-time
           title: Created At
           description: Creation timestamp
-        last_ran_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-          title: Last Ran At
-          description: Last execution timestamp
       type: object
       required:
       - id
@@ -1085,11 +1068,13 @@ components:
           title: Runtime Context
           description: Optional caller-defined JSON object, defaulting to {}. Stored
             once, unencrypted, on the work item and passed to the plugin as context.runtime_context;
-            also returned in work-item reads and completion notifications. Do not
-            include secrets. Syntara supplies project_id (Project.id), workflow_id
-            (Workflow.id), and execution_id (the containing Execution.id); EP does
-            not require these keys. These values do not authorize access, select placement,
-            identify the work item, or control its lifecycle. List filters runtime_context[key]=value
+            also returned in work-item reads, completion notifications, and workload
+            credential-resolution commands. Do not include secrets. Syntara supplies
+            project_id (Project.id), workflow_id (Workflow.id), execution_id (the
+            containing Execution.id), and temporal_activity_id (the full Temporal
+            activity identity, including any loop-iteration suffix); EP does not require
+            these keys. These values do not authorize access, select placement, identify
+            the work item, or control its lifecycle. List filters runtime_context[key]=value
             match exact JSON strings at literal top-level keys; an empty value checks
             key existence and multiple keys use AND.
         status:
@@ -1322,8 +1307,8 @@ components:
       - $ref: '#/components/schemas/TargetHealthCommandV1'
       - $ref: '#/components/schemas/TargetRegisterCommandV1'
       - $ref: '#/components/schemas/TargetUpdateCommandV1'
-      - $ref: '#/components/schemas/WorkCancelCommandV1'
-      - $ref: '#/components/schemas/WorkDeleteCommandV1'
+      - $ref: '#/components/schemas/WorkCancelBulkCommandV1'
+      - $ref: '#/components/schemas/WorkDeleteBulkCommandV1'
       - $ref: '#/components/schemas/WorkExecuteCommandV1'
       title: Command
       description: A command type and revision paired with its corresponding payload.
@@ -1337,8 +1322,8 @@ components:
           execution_target.health: '#/components/schemas/TargetHealthCommandV1'
           execution_target.register: '#/components/schemas/TargetRegisterCommandV1'
           execution_target.update: '#/components/schemas/TargetUpdateCommandV1'
-          work.cancel: '#/components/schemas/WorkCancelCommandV1'
-          work.delete: '#/components/schemas/WorkDeleteCommandV1'
+          work.cancel_bulk: '#/components/schemas/WorkCancelBulkCommandV1'
+          work.delete_bulk: '#/components/schemas/WorkDeleteBulkCommandV1'
           work.execute: '#/components/schemas/WorkExecuteCommandV1'
     CommandScope:
       properties:
@@ -1370,11 +1355,13 @@ components:
           title: Runtime Context
           description: Optional caller-defined JSON object, defaulting to {}. Stored
             once, unencrypted, on the work item and passed to the plugin as context.runtime_context;
-            also returned in work-item reads and completion notifications. Do not
-            include secrets. Syntara supplies project_id (Project.id), workflow_id
-            (Workflow.id), and execution_id (the containing Execution.id); EP does
-            not require these keys. These values do not authorize access, select placement,
-            identify the work item, or control its lifecycle. List filters runtime_context[key]=value
+            also returned in work-item reads, completion notifications, and workload
+            credential-resolution commands. Do not include secrets. Syntara supplies
+            project_id (Project.id), workflow_id (Workflow.id), execution_id (the
+            containing Execution.id), and temporal_activity_id (the full Temporal
+            activity identity, including any loop-iteration suffix); EP does not require
+            these keys. These values do not authorize access, select placement, identify
+            the work item, or control its lifecycle. List filters runtime_context[key]=value
             match exact JSON strings at literal top-level keys; an empty value checks
             key existence and multiple keys use AND.
         status:
@@ -1415,6 +1402,10 @@ components:
       description: Work-item states that can be reported by a completion command.
     CredentialResolveCluster:
       properties:
+        resource_id:
+          type: string
+          format: uuid
+          title: Resource Id
         credential_ref:
           type: string
           format: uuid
@@ -1423,6 +1414,7 @@ components:
       additionalProperties: false
       type: object
       required:
+      - resource_id
       - credential_ref
       title: CredentialResolveCluster
       description: Resolve an opaque cluster credential reference into its credential
@@ -1444,6 +1436,21 @@ components:
           title: Attempt Id
           description: EP dispatch-attempt identifier, sent to the plugin as invocation_id;
             distinct from WorkItem.id.
+        runtime_context:
+          additionalProperties: true
+          type: object
+          title: Runtime Context
+          description: Optional caller-defined JSON object, defaulting to {}. Stored
+            once, unencrypted, on the work item and passed to the plugin as context.runtime_context;
+            also returned in work-item reads, completion notifications, and workload
+            credential-resolution commands. Do not include secrets. Syntara supplies
+            project_id (Project.id), workflow_id (Workflow.id), execution_id (the
+            containing Execution.id), and temporal_activity_id (the full Temporal
+            activity identity, including any loop-iteration suffix); EP does not require
+            these keys. These values do not authorize access, select placement, identify
+            the work item, or control its lifecycle. List filters runtime_context[key]=value
+            match exact JSON strings at literal top-level keys; an empty value checks
+            key existence and multiple keys use AND.
         credential_ref:
           type: string
           format: uuid
@@ -1474,6 +1481,7 @@ components:
       - step_revision_id
       title: CredentialResolveWorkload
       description: Resolve one credential reference for the identified work item.
+    JsonValue: {}
     ClientKubernetesPlacement:
       properties:
         type:
@@ -1739,20 +1747,22 @@ components:
       - resource_id
       title: TargetUpdate
       description: Mutable target fields; `is_default=true` promotes this target.
-    WorkCancel:
+    WorkCancelBulk:
       properties:
-        work_item_id:
-          type: string
-          format: uuid
-          title: Work Item Id
-          description: Primary key (WorkItem.id) of the existing EP work item to cancel
-            within the authenticated client.
+        selector:
+          $ref: '#/components/schemas/WorkItemSelector'
+          description: Exactly one selector; filter matches have no row-count limit.
       additionalProperties: false
       type: object
       required:
-      - work_item_id
-      title: WorkCancel
-      description: Request cancellation of an existing work item.
+      - selector
+      title: WorkCancelBulk
+      description: 'Commit cancellation intent for all matches in one transaction.
+
+
+        Success acknowledges durable intent, not stopped execution. Lifecycle and
+
+        results are unchanged, including for terminal work. Repeating is safe.'
     WorkCredentialBinding:
       properties:
         credential_recipe_id:
@@ -1776,19 +1786,22 @@ components:
       - credential_ref
       title: WorkCredentialBinding
       description: One Plugin SDK recipe-to-AO credential mapping for a work item.
-    WorkDelete:
+    WorkDeleteBulk:
       properties:
-        work_item_id:
-          type: string
-          format: uuid
-          title: Work Item Id
+        selector:
+          $ref: '#/components/schemas/WorkItemSelector'
+          description: Exactly one selector; filter matches have no row-count limit.
       additionalProperties: false
       type: object
       required:
-      - work_item_id
-      title: WorkDelete
-      description: Request asynchronous cancellation, resource cleanup, and removal
-        of owned work.
+      - selector
+      title: WorkDeleteBulk
+      description: 'Commit deletion and cancellation intent together for all matches.
+
+
+        Success follows the transaction commit, not resource cleanup or physical
+
+        removal. EP workers own completion. Repeating after a lost receipt is safe.'
     WorkExecute:
       properties:
         work_item_id:
@@ -1808,11 +1821,13 @@ components:
           title: Runtime Context
           description: Optional caller-defined JSON object, defaulting to {}. Stored
             once, unencrypted, on the work item and passed to the plugin as context.runtime_context;
-            also returned in work-item reads and completion notifications. Do not
-            include secrets. Syntara supplies project_id (Project.id), workflow_id
-            (Workflow.id), and execution_id (the containing Execution.id); EP does
-            not require these keys. These values do not authorize access, select placement,
-            identify the work item, or control its lifecycle. List filters runtime_context[key]=value
+            also returned in work-item reads, completion notifications, and workload
+            credential-resolution commands. Do not include secrets. Syntara supplies
+            project_id (Project.id), workflow_id (Workflow.id), execution_id (the
+            containing Execution.id), and temporal_activity_id (the full Temporal
+            activity identity, including any loop-iteration suffix); EP does not require
+            these keys. These values do not authorize access, select placement, identify
+            the work item, or control its lifecycle. List filters runtime_context[key]=value
             match exact JSON strings at literal top-level keys; an empty value checks
             key existence and multiple keys use AND.
         image:
@@ -1854,6 +1869,43 @@ components:
       - invocation
       title: WorkExecute
       description: Schedule one workload implementing the SDK container service.
+    WorkItemSelector:
+      properties:
+        work_item_ids:
+          anyOf:
+          - items:
+              type: string
+              format: uuid
+            type: array
+            maxItems: 100
+            minItems: 1
+          - type: 'null'
+          title: Work Item Ids
+        runtime_context:
+          anyOf:
+          - additionalProperties:
+              $ref: '#/components/schemas/JsonValue'
+            type: object
+            minProperties: 1
+          - type: 'null'
+          title: Runtime Context
+          description: Non-empty JSON object matched using PostgreSQL JSONB containment
+            (@>). All supplied key/value pairs must be contained in the stored runtime_context.
+            Nested objects may contain additional keys; arrays use JSONB containment
+            semantics. Keys and values are caller-defined; EP assigns them no domain
+            meaning.
+      additionalProperties: false
+      type: object
+      title: WorkItemSelector
+      description: 'Select by exactly one ID list or a non-empty runtime-context containment
+        filter.
+
+
+        Selection is always restricted to the authenticated client. Missing IDs,
+
+        foreign IDs, and zero filter matches are successful no-ops. A filter selects
+
+        existing rows at execution time, not work submitted after the command.'
     WorkloadInvocation:
       properties:
         step_revision_id:
@@ -2118,11 +2170,11 @@ components:
       - occurred_at
       title: TargetUpdateCommandV1
       description: One versioned operation; participants persist only its domain effects.
-    WorkCancelCommandV1:
+    WorkCancelBulkCommandV1:
       properties:
         command_type:
           type: string
-          const: work.cancel
+          const: work.cancel_bulk
           pattern: ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$
           title: Command Type
           description: Operation to perform; selects the payload contract.
@@ -2134,7 +2186,7 @@ components:
           description: Version of this operation's payload contract, not a resource
             revision.
         payload:
-          $ref: '#/components/schemas/WorkCancel'
+          $ref: '#/components/schemas/WorkCancelBulk'
         occurred_at:
           type: string
           format: date-time
@@ -2146,13 +2198,13 @@ components:
       - command_revision
       - payload
       - occurred_at
-      title: WorkCancelCommandV1
+      title: WorkCancelBulkCommandV1
       description: One versioned operation; participants persist only its domain effects.
-    WorkDeleteCommandV1:
+    WorkDeleteBulkCommandV1:
       properties:
         command_type:
           type: string
-          const: work.delete
+          const: work.delete_bulk
           pattern: ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$
           title: Command Type
           description: Operation to perform; selects the payload contract.
@@ -2164,7 +2216,7 @@ components:
           description: Version of this operation's payload contract, not a resource
             revision.
         payload:
-          $ref: '#/components/schemas/WorkDelete'
+          $ref: '#/components/schemas/WorkDeleteBulk'
         occurred_at:
           type: string
           format: date-time
@@ -2176,7 +2228,7 @@ components:
       - command_revision
       - payload
       - occurred_at
-      title: WorkDeleteCommandV1
+      title: WorkDeleteBulkCommandV1
       description: One versioned operation; participants persist only its domain effects.
     WorkExecuteCommandV1:
       properties:

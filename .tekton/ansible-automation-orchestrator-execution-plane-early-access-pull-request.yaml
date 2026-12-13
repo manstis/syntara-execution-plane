@@ -10,7 +10,7 @@ metadata:
     pipelinesascode.tekton.dev/cancel-in-progress: "true"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
     pipelinesascode.tekton.dev/on-cel-expression: >-
-      event == "pull_request" && target_branch == "devel" &&
+      event == "pull_request" && target_branch == "early-access" &&
       (files.all.exists(x,
         x.startsWith("src/") ||
         x == "Containerfile" ||
@@ -22,13 +22,13 @@ metadata:
         x == "rpms.lock.yaml" ||
         x == "alembic.ini" ||
         x == "LICENSE") ||
-      ".tekton/ansible-automation-orchestrator-ep-devel-pull-request.yaml".pathChanged())
+      ".tekton/ansible-automation-orchestrator-execution-plane-early-access-pull-request.yaml".pathChanged())
   creationTimestamp: null
   labels:
-    appstudio.openshift.io/application: ansible-automation-orchestrator-devel
-    appstudio.openshift.io/component: ansible-automation-orchestrator-execution-plane-devel
+    appstudio.openshift.io/application: ansible-automation-orchestrator-early-access
+    appstudio.openshift.io/component: ansible-automation-orchestrator-execution-plane-early-access
     pipelines.appstudio.openshift.io/type: build
-  name: ansible-automation-orchestrator-ep-devel-on-pull-request
+  name: ansible-automation-orchestrator-execution-plane-early-access-on-pull-request
   namespace: nexus-tenant
 spec:
   params:
@@ -47,6 +47,9 @@ spec:
     - name: build-args
       value:
         - BUILDER_IMAGE=registry.redhat.io/ansible-automation-platform/uv-builder-rhel9:latest@sha256:bdd64fcb4597cfb665c15c4b4841ded098baa26dce1f544b4dbd17a575b8984a
+        - PRODUCT_VERSION=2026.8
+        - RELEASE=1
+        - SOURCE_COMMIT={{revision}}
     - name: build-platforms
       value:
         - linux-c4xlarge/amd64
@@ -67,7 +70,7 @@ spec:
         value: quay-aap-ci-viewer
     resolver: bundles
   taskRunTemplate:
-    serviceAccountName: build-pipeline-ansible-automation-orchestrator-execution-plane-devel
+    serviceAccountName: build-pipeline-ansible-automation-orchestrator-execution-plane-early-access
   workspaces:
     - name: git-auth
       secret:

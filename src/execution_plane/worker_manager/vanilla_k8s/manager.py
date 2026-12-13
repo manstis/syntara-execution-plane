@@ -150,9 +150,19 @@ class VanillaK8sWorkerManager(WorkerManagerBase):
         """
         context = await self._dispatch_context(work_item)
         cancelled = threading.Event()
+        logger.info(
+            "Work execute command submitted to Kubernetes worker",
+            command_name="work.execute",
+            work_item_id=str(work_item.id),
+            image=context.image,
+            attempt_id=context.attempt_id,
+        )
         frame = await self._run_transport(work_item, context, cancelled)
 
         try:
+            logger.info(
+                "Kubernetes worker returned a result", command_name="work.execute", work_item_id=str(work_item.id)
+            )
             return _map_result(frame, context.output_config)
         except NodeExecutionError as exc:
             exc.persisted = True
@@ -189,6 +199,7 @@ class VanillaK8sWorkerManager(WorkerManagerBase):
             attempt_id=attempt_id,
             invocation_id=attempt_id,
             step_revision_id=command.invocation.step_revision_id,
+            runtime_context=work_item.runtime_context,
         )
         # Correlation for the operational log conduit (AAP-102015): the
         # attempt identity and work item come from EP; the caller-supplied
@@ -264,8 +275,11 @@ class VanillaK8sWorkerManager(WorkerManagerBase):
                 attempt_id=context.attempt_id,
                 startup=self._settings.node_startup_seconds,
                 grace=self._settings.node_grace_seconds,
+                runtime_tls_fs_group=self._settings.runtime_tls_fs_group_for_namespace(
+                    context.target_config["namespace"]
+                ),
                 cancelled=cancelled,
-                progress=partial(self._log_progress, identity=context.identity),
+                progress=partial(self._log_progress, context.identity),
                 on_result=on_result,
                 on_resource=on_resource,
                 on_execute_submitted=partial(self._mark_execute_submitted, context),
@@ -412,7 +426,11 @@ class VanillaK8sWorkerManager(WorkerManagerBase):
     @staticmethod
     def _log_progress(identity: str, frame: dict[str, Any]) -> None:
         """Log safe transport progress frames."""
-        logger.debug("node progress", work_item_id=identity, node_event=frame.get("event"))
+        node_event = frame.get("event")
+        if node_event == "cleanup_failed":
+            logger.warning("Kubernetes worker cleanup failed", work_item_id=identity)
+        elif node_event == "cleanup_deferred":
+            logger.info("Kubernetes worker cleanup deferred", work_item_id=identity)
 
     def _mark_execute_submitted(self, context: _DispatchContext) -> None:
         """Persist execution start at the exact Execute submission boundary."""
@@ -434,6 +452,7 @@ class VanillaK8sWorkerManager(WorkerManagerBase):
         try:
             return await self._cluster_credential_resolver.resolve(
                 cluster.credential_ref,
+                resource_id=cluster.id,
                 client_id=cluster.source_client_id,
             )
         except CredentialResolutionError as exc:
